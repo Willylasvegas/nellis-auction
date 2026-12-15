@@ -13,14 +13,17 @@ function removeItem(){if(confirm('Delete this item?')){let t=db.transaction('ite
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='nellis-backup.json';a.click()}async function restore(f){try{let a=JSON.parse(await f.text());if(!Array.isArray(a)||!a.every(x=>x.id&&x.name))throw Error();let t=db.transaction('items','readwrite');a.forEach(x=>t.objectStore('items').put(x));t.oncomplete=()=>load()}catch(e){alert('Invalid backup')}}
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
-<script>
+ <script>
 (() => {
   const originalEdit = edit;
-  let worker;
+  let busy = false;
+
   edit = function (...args) {
     originalEdit(...args);
+
     const field = document.querySelector('[name="number"]');
     const box = document.createElement('div');
+
     box.innerHTML = `
       <button type="button" id="scanBtn"
         style="width:100%;background:#0865d0;color:white">
@@ -29,114 +32,31 @@ if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.s
       <input type="file" id="scanCamera"
         accept="image/*" capture="environment"
         style="display:none">
-      <p id="scanMessage" class="muted"></p>`;
+      <p id="scanMessage" class="muted">
+        Text Scanner V5
+      </p>`;
+
     field.parentElement.after(box);
+
     const camera = box.querySelector('#scanCamera');
+    const button = box.querySelector('#scanBtn');
     const message = box.querySelector('#scanMessage');
-    box.querySelector('#scanBtn').onclick = () => camera.click();
-    camera.onchange = async () => {
-      const photo = camera.files[0];
-      if (!photo) return;
-      message.textContent = 'Scanning item number...';
-      try {
-        if (!window.Tesseract) {
-          await new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-            script.onload = resolve;
-            script.onerror = reject;
-            document.head.appendChild(script);
-          });
-        }
-        if (!worker) {
-          worker = await Tesseract.createWorker('eng');
-        }
-        await worker.setParameters({
-          tessedit_char_whitelist: '0123456789'
-        });
-        const result = await worker.recognize(photo);
-        const numbers = [...new Set(
-          result.data.text.match(/\d+/g) || []
-        )];
-        if (numbers.length === 1) {
-          field.value = numbers[0];
-          message.textContent = 'Number detected. Verify before saving.';
-        } else {
-          message.textContent = numbers.length
-            ? 'Numbers found: ' + numbers.join(', ') + '. Enter the correct one.'
-            : 'No number found. Please try again.';
-        }
-      } catch (error) {
-        message.textContent = 'Scan failed. Check internet and retry.';
+
+    button.onclick = () => {
+      if (!busy) {
+        camera.value = '';
+        camera.click();
       }
-      camera.value = '';
     };
-  };
-})();
-</script>
- <script>
-(() => {
-  const previousEdit = edit;
-  edit = function (...args) {
-    previousEdit(...args);
-    const camera = document.getElementById('scanCamera');
-    const message = document.getElementById('scanMessage');
-    const field = document.querySelector('[name="number"]');
 
     camera.onchange = async () => {
       const photo = camera.files[0];
-      if (!photo) return;
-      message.textContent = 'Reading barcode...';
+      if (!photo || busy) return;
 
-      try {
-        if (!window.ZXing) {
-          await new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
-            script.onload = resolve;
-            script.onerror = reject;
-            document.head.appendChild(script);
-          });
-        }
-
-        const reader = new ZXing.BrowserMultiFormatReader();
-        const url = URL.createObjectURL(photo);
-        try {
-          const result = await reader.decodeFromImageUrl(url);
-          const number = result.getText().trim();
-
-          if (/^\d{10}$/.test(number)) {
-            field.value = number;
-            message.textContent = 'Item number detected: ' + number;
-          } else {
-            message.textContent = 'Please scan only the pink Nellis barcode.';
-          }
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      } catch (error) {
-        message.textContent = 'Scan failed. Move closer to the pink barcode and retry.';
-      }
-      camera.value = '';
-    };
-  };
-})();
- </script>
-<script>
-(() => {
-  const previousEdit = edit;
-  let ocrWorker;
-
-  edit = function (...args) {
-    previousEdit(...args);
-
-    const camera = document.getElementById('scanCamera');
-    const message = document.getElementById('scanMessage');
-    const field = document.querySelector('[name="number"]');
-
-    camera.onchange = async () => {
-      const photo = camera.files[0];
-      if (!photo) return;
+      busy = true;
+      button.disabled = true;
+      let worker;
+      let bitmap;
 
       message.textContent = 'Reading printed number...';
 
@@ -146,60 +66,71 @@ if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.s
             const script = document.createElement('script');
             script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
             script.onload = resolve;
-            script.onerror = reject;
+            script.onerror = () => reject(new Error('OCR download failed'));
             document.head.appendChild(script);
           });
         }
 
-        if (!ocrWorker) {
-          ocrWorker = await Tesseract.createWorker('eng');
-        }
+        worker = await Tesseract.createWorker('eng');
 
-        await ocrWorker.setParameters({
-          tessedit_char_whitelist: '0123456789',
-          tessedit_pageseg_mode: '11'
-        });
-
-        const bitmap = await createImageBitmap(photo);
+        bitmap = await createImageBitmap(photo);
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
+
+        const scale = Math.min(1, 2200 / Math.max(bitmap.width, bitmap.height));
+        const w = Math.round(bitmap.width * scale);
+        const h = Math.round(bitmap.height * scale);
+
         let found = false;
 
-        for (const angle of [0, 90, 180, 270]) {
-          const sideways = angle === 90 || angle === 270;
-
-          canvas.width = sideways ? bitmap.height : bitmap.width;
-          canvas.height = sideways ? bitmap.width : bitmap.height;
+        for (const angle of [0, 180, 90, 270]) {
+          const side = angle === 90 || angle === 270;
+          canvas.width = side ? h : w;
+          canvas.height = side ? w : h;
 
           ctx.translate(canvas.width / 2, canvas.height / 2);
           ctx.rotate(angle * Math.PI / 180);
-          ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+          ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
 
-          const result = await ocrWorker.recognize(canvas);
-          const numbers = [...new Set(
-            result.data.text.match(/\b\d{10}\b/g) || []
-          )];
+          for (const mode of ['11', '6']) {
+            await worker.setParameters({
+              tessedit_char_whitelist: '0123456789',
+              tessedit_pageseg_mode: mode
+            });
 
-          if (numbers.length === 1) {
-            field.value = numbers[0];
-            message.textContent = 'Number detected: ' + numbers[0];
-            found = true;
-            break;
+            const result = await worker.recognize(canvas);
+
+            const numbers = [...new Set(
+              result.data.text.match(/\b\d{10}\b/g) || []
+            )];
+
+            if (numbers.length === 1) {
+              field.value = numbers[0];
+              message.textContent = '✓ Verify number: ' + numbers[0];
+              found = true;
+              break;
+            }
           }
+
+          if (found) break;
         }
 
-        bitmap.close();
-
         if (!found) {
-          message.textContent = 'Take a closer picture of the printed 10-digit number.';
+          message.textContent = 'Number not detected. Photograph only the printed digits and retry.';
         }
 
       } catch (error) {
-        message.textContent = 'Text scan failed: ' + (error.message || error);
+        message.textContent = 'Scanner error: ' + (error.message || error);
+      } finally {
+        if (bitmap) bitmap.close();
+        if (worker) {
+          try { await worker.terminate(); } catch (e) {}
+        }
+        camera.value = '';
+        busy = false;
+        button.disabled = false;
       }
-
-      camera.value = '';
     };
   };
 })();
-</script>
+ </script>   
