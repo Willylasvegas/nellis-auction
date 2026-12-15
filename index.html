@@ -11,7 +11,26 @@ async function addPhotos(files){for(let f of files){try{let im=await createImage
 function save(e){e.preventDefault();let x=Object.fromEntries(new FormData(e.target));for(let k of ['qty','retail','cost','resale','sale'])x[k]=Number(x[k]);if(x.qty<1)return alert('Quantity must be at least one');x.id=current?.id||Date.now().toString();x.photos=pics;let t=db.transaction('items','readwrite');t.objectStore('items').put(x);t.oncomplete=()=>load('Inventory');t.onerror=()=>alert('Unable to save')}
 function removeItem(){if(confirm('Delete this item?')){let t=db.transaction('items','readwrite');t.objectStore('items').delete(current.id);t.oncomplete=()=>load('Inventory')}}
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='nellis-backup.json';a.click()}async function restore(f){try{let a=JSON.parse(await f.text());if(!Array.isArray(a)||!a.every(x=>x.id&&x.name))throw Error();let t=db.transaction('items','readwrite');a.forEach(x=>t.objectStore('items').put(x));t.oncomplete=()=>load()}catch(e){alert('Invalid backup')}}
-if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const sw=navigator.serviceWorker;
+  const previouslyControlled=!!sw.controller;
+  sw.addEventListener('controllerchange',()=>{
+    if (!previouslyControlled) return;
+    if (!$('form')) location.reload();
+    else {
+      const notice=document.createElement('button');
+      notice.type='button';
+      notice.textContent='Update ready. Save your item first, then tap to reload.';
+      notice.onclick=()=>{if (!$('form') || confirm('Reload and discard unsaved changes?')) location.reload();};
+      document.body.prepend(notice);
+    }
+  });
+  sw.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    document.addEventListener('visibilitychange',()=>{
+      if (!document.hidden) reg.update().catch(()=>{});
+    });
+  }).catch(()=>{});
+}
 let reader, scanning = false;
 
 async function getReader() {
@@ -173,7 +192,7 @@ async function recognizeFrame(frame,worker,full=true) {
   const {canvas,canvas:{width:w,height:h}}=frame;
   // On wide pink stickers the short vertical code occupies the right edge.
   // Isolate the printed line beneath the bars before segmenting the whole label.
-  if (w>1.35*h && w<2.6*h) {
+  if (w>1.15*h && w<2.6*h) {
     const strip=surface(w*.64+40,h*.22+40);
     strip.fillStyle='white';
     strip.fillRect(0,0,strip.canvas.width,strip.canvas.height);
@@ -188,6 +207,13 @@ async function recognizeFrame(frame,worker,full=true) {
     if (clearEdge(20) && clearEdge(20+Math.floor(w*.615))) crops.unshift(strip.canvas);
   }
   if (full) crops.push(frame.canvas);
+  if (w>1.15*h && w<1.55*h) {
+    const wide=surface(w+40,h*.21+40);
+    wide.fillStyle='white';
+    wide.fillRect(0,0,wide.canvas.width,wide.canvas.height);
+    wide.drawImage(canvas,0,h*.65,w,h*.21,20,20,w,h*.21);
+    crops.unshift(wide.canvas);
+  }
   for (const crop of crops) {
     const single=crop!==frame.canvas;
     const {data}=await worker.recognize(crop,{
@@ -196,6 +222,22 @@ async function recognizeFrame(frame,worker,full=true) {
     const hits=data.lines.filter(line=>line.confidence>=60)
       .map(line=>line.text.replace(/\s/g,'')).filter(s=>/^\d{10}$/.test(s));
     if (new Set(hits).size===1) return hits[0];
+    if (!single) continue;
+    const candidate=data.text.replace(/\s/g,'');
+    if (!/^\d{10}$/.test(candidate)) continue;
+    // Some mobile-sized images return zero confidence even with clear text.
+    // Require agreement after rescaling and binarizing the line.
+    const retry=surface(crop.width*.72,crop.height*.72);
+    retry.drawImage(crop,0,0,retry.canvas.width,retry.canvas.height);
+    const pixels=retry.getImageData(0,0,retry.canvas.width,retry.canvas.height);
+    for (let i=0;i<pixels.data.length;i+=4) {
+      pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=pixels.data[i]<155?0:255;
+    }
+    retry.putImageData(pixels,0,0);
+    const check=await worker.recognize(retry.canvas,{
+      tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'
+    });
+    if (check.data.text.replace(/\s/g,'')===candidate) return candidate;
   }
 }
 
@@ -232,7 +274,7 @@ function setupScanner() {
         accept="image/*" capture="environment"
         style="display:none">
       <p id="scanMessage" class="muted">
-        Center one pink label and include all 10 printed digits.
+        Scanner 6 · Center the printed 10 digits.
       </p>`;
 
     field.parentElement.after(box);

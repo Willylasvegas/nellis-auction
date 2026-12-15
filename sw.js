@@ -1,4 +1,4 @@
-const CACHE = 'nellis-auction-shell-v5';
+const CACHE = 'nellis-auction-shell-v6';
 const assets = ['./','index.html','manifest.json','icon-192.png','icon-512.png'];
 const urls = assets.map(path => new URL(path,self.registration.scope).href);
 
@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
   url.search = '';
   if (request.method !== 'GET' || !urls.includes(url.href)) return;
   const key = request.mode === 'navigate' ? urls[1] : url.href;
-  const network = fetch(request,{cache:'no-cache'});
+  const network = fetch(request,{cache:'reload'});
   event.waitUntil(network.then(response => {
     if (response.ok) {
       const copy = response.clone();
