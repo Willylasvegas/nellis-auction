@@ -74,63 +74,94 @@ if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.s
         worker = await Tesseract.createWorker('eng');
 
         bitmap = await createImageBitmap(photo);
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
+      const source = document.createElement('canvas');
+const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+source.width = Math.round(bitmap.width * scale);
+source.height = Math.round(bitmap.height * scale);
 
-        const scale = Math.min(1, 2200 / Math.max(bitmap.width, bitmap.height));
-        const w = Math.round(bitmap.width * scale);
-        const h = Math.round(bitmap.height * scale);
+const sc = source.getContext('2d');
+sc.drawImage(bitmap, 0, 0, source.width, source.height);
 
-        let found = false;
+const pixels = sc.getImageData(0, 0, source.width, source.height).data;
 
-        for (const angle of [0, 180, 90, 270]) {
-          const side = angle === 90 || angle === 270;
-          canvas.width = side ? h : w;
-          canvas.height = side ? w : h;
+let left = source.width, top = source.height;
+let right = 0, bottom = 0;
+let count = 0, sx = 0, sy = 0;
+let sxx = 0, syy = 0, sxy = 0;
 
-          ctx.translate(canvas.width / 2, canvas.height / 2);
-          ctx.rotate(angle * Math.PI / 180);
-          ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
+for (let y = 0; y < source.height; y += 3) {
+  for (let x = 0; x < source.width; x += 3) {
+    const i = (y * source.width + x) * 4;
+    const r = pixels[i], g = pixels[i+1], b = pixels[i+2];
 
-          for (const mode of ['11', '6']) {
-            await worker.setParameters({
-              tessedit_char_whitelist: '0123456789',
-              tessedit_pageseg_mode: mode
-            });
+    if (r > 90 && r-g > 22 && r-b > 12) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      count++;
+      sx += x; sy += y;
+      sxx += x*x; syy += y*y; sxy += x*y;
+    }
+  }
+}
 
-            const result = await worker.recognize(canvas);
+let tilt = 0;
+if (count > 100) {
+  tilt = Math.atan2(
+    2 * (sxy/count - sx*sy/count/count),
+    sxx/count - sx*sx/count/count -
+    syy/count + sy*sy/count/count
+  ) * 90 / Math.PI;
+} else {
+  left = 0; top = 0;
+  right = source.width; bottom = source.height;
+}
 
-            const numbers = [...new Set(
-              result.data.text.match(/\b\d{10}\b/g) || []
-            )];
+const w = right-left+1;
+const h = bottom-top+1;
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d');
 
-            if (numbers.length === 1) {
-              field.value = numbers[0];
-              message.textContent = '✓ Verify number: ' + numbers[0];
-              found = true;
-              break;
-            }
-          }
+let found = false;
 
-          if (found) break;
-        }
+for (const angle of [-tilt, 180-tilt, 90-tilt, 270-tilt]) {
+  const a = angle * Math.PI / 180;
 
-        if (!found) {
-          message.textContent = 'Number not detected. Photograph only the printed digits and retry.';
-        }
+  canvas.width = Math.ceil(Math.abs(w*Math.cos(a)) + Math.abs(h*Math.sin(a)));
+  canvas.height = Math.ceil(Math.abs(w*Math.sin(a)) + Math.abs(h*Math.cos(a)));
 
-      } catch (error) {
-        message.textContent = 'Scanner error: ' + (error.message || error);
-      } finally {
-        if (bitmap) bitmap.close();
-        if (worker) {
-          try { await worker.terminate(); } catch (e) {}
-        }
-        camera.value = '';
-        busy = false;
-        button.disabled = false;
-      }
-    };
-  };
-})();
- </script>   
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width/2, canvas.height/2);
+  ctx.rotate(a);
+  ctx.filter = 'grayscale(100%) contrast(180%)';
+  ctx.drawImage(source, left, top, w, h, -w/2, -h/2, w, h);
+
+  for (const mode of ['11', '6']) {
+    await worker.setParameters({
+      tessedit_char_whitelist: '0123456789',
+      tessedit_pageseg_mode: mode
+    });
+
+    const result = await worker.recognize(canvas);
+
+    const numbers = [...new Set(
+      result.data.text.match(/\b\d{10}\b/g) || []
+    )];
+
+    if (numbers.length === 1) {
+      field.value = numbers[0];
+      message.textContent = 'Verify number: ' + numbers[0];
+      found = true;
+      break;
+    }
+  }
+
+  if (found) break;
+}
+
+if (!found) {
+  message.textContent = 'Number not detected. Try again with better lighting.';
+}
+  
