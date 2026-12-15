@@ -1,13 +1,31 @@
-const CACHE = 'nellis-auction-shell-v11';
+const CACHE = 'nellis-auction-shell-v12';
 const assets = ['./','index.html','manifest.json','icon-192.png','icon-512.png'];
 const urls = assets.map(path => new URL(path,self.registration.scope).href);
 
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE)
-    .then(cache => cache.addAll(urls.map(url => new Request(url,{cache:'reload'}))))
-    .then(() => self.skipWaiting()));
-});
+const shell=urls[1];
+async function currentApp(requestUrl) {
+  const url=new URL(requestUrl);
+  url.pathname=new URL(shell).pathname;
+  url.searchParams.set('release','scanner10-12');
+  const response=await fetch(url.href,{cache:'no-store'});
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+    throw Error('App unavailable');
+  }
+  const html=await response.clone().text();
+  const version=html.match(/name="nellis-scanner" content="(\d+)"/);
+  if (!version || Number(version[1])<10) throw Error('Outdated scanner');
+  return response;
+}
 
+self.addEventListener('install', event => {
+  event.waitUntil((async()=>{
+    const app=await currentApp(shell);
+    const cache=await caches.open(CACHE);
+    await cache.addAll(urls.slice(2).map(url=>new Request(url,{cache:'reload'})));
+    await cache.put(shell,app);
+    await self.skipWaiting();
+  })());
+});
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
@@ -28,8 +46,9 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   url.search = '';
   if (request.method !== 'GET' || !urls.includes(url.href)) return;
-  const key = request.mode === 'navigate' ? urls[1] : url.href;
-  const network = fetch(request,{cache:'reload'});
+  const isApp = url.href===urls[0] || url.href===shell;
+  const key = isApp ? shell : url.href;
+  const network = isApp ? currentApp(request.url) : fetch(request,{cache:'reload'});
   event.waitUntil(network.then(response => {
     if (response.ok) {
       const copy = response.clone();

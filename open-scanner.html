@@ -21,9 +21,19 @@ retry.onclick=()=>location.reload();
 async function openScanner(){
   const target=new URL('index.html',location.href);
   target.searchParams.set('openScanner',Date.now());
+  target.searchParams.set('release','scanner10-12');
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),15000);
   try {
+    if ('serviceWorker' in navigator) {
+      const registration=await navigator.serviceWorker.getRegistration(target.href);
+      if (registration && registration.scope===new URL('./',location.href).href) {
+        await Promise.race([
+          registration.update().catch(()=>{}),
+          new Promise(resolve=>setTimeout(resolve,4000))
+        ]);
+      }
+    }
     const response=await fetch(target,{cache:'no-store',signal:controller.signal});
     if (!response.ok) throw Error();
     const html=await response.text();
