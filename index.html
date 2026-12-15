@@ -48,7 +48,7 @@ function resumeScanner() {
   const field=document.querySelector('[name=number]');
   field.value=number;
   field.dispatchEvent(new Event('input',{bubbles:true}));
-  $('scanMessage').textContent='Scanner 8 · Restored unsaved number. Check item details before saving.';
+  $('scanMessage').textContent='Scanner 9 · Restored unsaved number. Check item details before saving.';
 }
 
 async function getReader() {
@@ -299,7 +299,7 @@ function setupScanner() {
         accept="image/*" capture="environment"
         style="display:none">
       <p id="scanMessage" class="muted">
-        Scanner 8 · Center the printed 10 digits.
+        Scanner 9 · Center the printed 10 digits.
       </p>`;
 
     field.parentElement.after(box);
@@ -308,13 +308,79 @@ function setupScanner() {
     const message = box.querySelector('#scanMessage');
     let camera = box.querySelector('#scanCamera');
 
+    let preview;
+    function offerRetry(photo,file) {
+      const region=locate(photo);
+      const w=Math.min(photo.width,region.width*1.25+region.height*Math.abs(Math.sin(region.angle)));
+      const h=Math.min(photo.height,region.height*1.25+region.width*Math.abs(Math.sin(region.angle)));
+      const x=Math.max(0,Math.min(photo.width-w,region.x-w/2));
+      const y=Math.max(0,Math.min(photo.height-h,region.y-h/2));
+      const scale=Math.min(1,1200/Math.max(w,h));
+      const ctx=surface(w*scale,h*scale);
+      const c=preview=ctx.canvas;
+      c.style.cssText='display:block;width:100%;max-height:48vh;object-fit:contain;touch-action:none;border-radius:10px;background:#102039';
+      c.setAttribute('aria-label','Drag from the first printed digit to the last to retry');
+      const draw=()=>ctx.drawImage(photo,x,y,w,h,0,0,c.width,c.height);
+      draw();
+      const original=ctx.getImageData(0,0,c.width,c.height);
+      message.after(c);
+      message.textContent='Scanner 9 · Drag from the first digit to the last on this photo to retry.';
+      function point(e) {
+        const rect=c.getBoundingClientRect();
+        const ratio=Math.min(rect.width/w,rect.height/h);
+        return {x:x+w/2+(e.clientX-rect.left-rect.width/2)/ratio,
+                y:y+h/2+(e.clientY-rect.top-rect.height/2)/ratio};
+      }
+      let start;
+      c.onpointerdown=e=>{
+        if (!e.isPrimary || cancelScan) return;
+        start=point(e);
+        c.setPointerCapture(e.pointerId);
+      };
+      c.onpointermove=e=>{
+        if (!start || !e.isPrimary) return;
+        const end=point(e);
+        ctx.putImageData(original,0,0);
+        ctx.strokeStyle='#00d4ff99';
+        ctx.lineWidth=Math.max(4,c.width/65);
+        ctx.beginPath();
+        ctx.moveTo((start.x-x)*scale,(start.y-y)*scale);
+        ctx.lineTo((end.x-x)*scale,(end.y-y)*scale);
+        ctx.stroke();
+      };
+      c.onpointercancel=()=>{start=null;ctx.putImageData(original,0,0);};
+      c.onpointerup=e=>{
+        if (!start || !e.isPrimary) return;
+        const end=point(e), dx=end.x-start.x, dy=end.y-start.y;
+        const length=Math.hypot(dx,dy);
+        const line={x:(start.x+end.x)/2,y:(start.y+end.y)/2,
+          angle:Math.atan2(dy,dx),width:length*1.29,height:length*.18};
+        c.onpointercancel();
+        if (length>=40) scan(file,line);
+      };
+    }
+
+    async function selectedNumber(photo,worker,line) {
+      for (const factor of [1,.85,1.25]) {
+        const {canvas}=normalized(photo,{...line,height:line.height*factor},0);
+        const padded=surface(canvas.width+64,canvas.height+64);
+        padded.fillStyle='white';
+        padded.fillRect(0,0,padded.canvas.width,padded.canvas.height);
+        padded.drawImage(canvas,32,32);
+        const {data}=await worker.recognize(padded.canvas,{
+          tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'
+        });
+        const digits=data.text.replace(/\s/g,'');
+        if (/^\d{10}$/.test(digits) && data.confidence>=60) return digits;
+      }
+    }
     function resetCamera() {
       const fresh = camera.cloneNode(false);
       camera.replaceWith(fresh);
       camera = fresh;
-      camera.onchange = scan;
+      camera.onchange = () => scan(camera.files[0]);
     }
-    camera.onchange = scan;
+    camera.onchange = () => scan(camera.files[0]);
     button.onclick = () => {
       if (cancelScan) {
         cancelScan();
@@ -324,10 +390,10 @@ function setupScanner() {
       camera.click();
     };
 
-    async function scan() {
-      const file = camera.files[0];
+    async function scan(file,line) {
+
       if (!file || cancelScan || !field.isConnected) return;
-      camera.value = '';
+      preview?.remove(); preview=undefined; camera.value = '';
       const before = field.value;
       const label = button.textContent;
       let bitmap, worker, timer, stopped = false;
@@ -360,7 +426,7 @@ function setupScanner() {
         worker = await getReader();
         if (stopped) { await worker.terminate(); return; }
         message.textContent = 'Reading printed number…';
-        const number = await readNumber(bitmap,worker);
+        const number = line ? await selectedNumber(bitmap,worker,line) : await readNumber(bitmap,worker);
         if (stopped || !field.isConnected) return;
         if (field.value !== before) {
           message.textContent = 'Item number changed. Scan again if needed.';
@@ -369,7 +435,7 @@ function setupScanner() {
           field.dispatchEvent(new Event('input',{bubbles:true}));
           message.textContent = 'Verify number: '+number;
         } else {
-          message.textContent = 'No clear reading. Keep all 10 digits in view and try again.';
+          offerRetry(bitmap,file);
         }
       } catch {
         if (!stopped) message.textContent = !bitmap ? 'Could not open photo. Try again.' :
