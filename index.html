@@ -5,22 +5,156 @@ const req=indexedDB.open('nellis-inventory',1);req.onupgradeneeded=()=>req.resul
 function overview(){let t=totals();return `<div class="card"><h2>Business Overview</h2><div class="stats"><div>Investment<strong>${money(t.investment)}</strong></div><div>Sales<strong>${money(t.sales)}</strong></div><div>Net Profit<strong>${money(t.profit)}</strong></div></div><p class="muted">All time · profit on sold inventory</p></div>`}
 function show(page){$('head').innerHTML=page==='Home'?'<div style="font-size:52px">📦⚒️</div><h1>Nellis Auction</h1>':`<h1>${page}</h1>`;if(page==='Home'){$('main').innerHTML='<div class="tiles">'+[['Inventory','📦'],['Add Item','✚'],['Auctions','⚒'],['Listings','▣'],['Sales','$'],['Reports','▥']].map(([n,i])=>`<button onclick="${n==='Add Item'?'edit()':`show('${n}')`}"><b>${i}</b>${n}</button>`).join('')+'</div>'+overview();return}if(page==='Reports'){$('main').innerHTML=overview()+`<div class="card">Items: ${items.reduce((s,x)=>s+x.qty,0)}<br>Estimated resale inventory: ${money(items.filter(x=>x.status!=='Sold').reduce((s,x)=>s+x.resale*x.qty,0))}</div>`;return}if(page==='Settings'){$('main').innerHTML='<div class="card"><p>Data is stored on this device. Export backups regularly.</p><button onclick="backup()">Export backup</button><label>Restore backup<input type="file" accept="application/json" onchange="restore(this.files[0])"></label></div>';return}filter=({Auctions:'Purchased',Listings:'Listed',Sales:'Sold'})[page]||'All';$('main').innerHTML='<input id="search" placeholder="Search items..." oninput="list()"><div class="filters">'+['All','Purchased','Listed','Sold'].map(s=>`<button onclick="filter='${s}';list()">${s} (${items.filter(x=>s==='All'||x.status===s).length})</button>`).join('')+'</div><div class="card" id="list"></div>';list()}
 function list(){let q=$('search').value.toLowerCase();$('list').innerHTML=items.filter(x=>(filter==='All'||x.status===filter)&&[x.name,x.brand,x.number].join(' ').toLowerCase().includes(q)).map(x=>`<div class="item" onclick="edit('${x.id}')">${x.photos?.[0]?`<img class="thumb" src="${x.photos[0]}">`:'📦'}<div><b>#${esc(x.number)} ${esc(x.name)}</b><div class="muted">${esc(x.brand)} · Qty ${x.qty} · ${x.condition}</div><div>Retail ${money(x.retail)} · Resale ${money(x.resale)}</div><small>${x.status}</small></div></div>`).join('')||'No items yet.'}
-function edit(id){current=items.find(x=>x.id===id)||null;let x=current||{};pics=[...(x.photos||[])];$('head').innerHTML='<h1>Add Item</h1>';$('main').innerHTML=`<form id="form" onsubmit="save(event)"><div class="photo">📷 Add Photos<label>Take picture<input type="file" accept="image/*" capture="environment" onchange="addPhotos(this.files)"></label><label>Choose gallery photos<input type="file" accept="image/*" multiple onchange="addPhotos(this.files)"></label><div id="photos" class="photos"></div></div>${[['number','Item Number','text'],['name','Product Name','text'],['brand','Brand','text'],['qty','Quantity','number'],['retail','Retail Price ($)','number'],['cost','Total purchase cost per unit incl. fees/tax ($)','number'],['resale','Resale Price (Est.) ($)','number'],['sale','Actual Sale Price per unit ($)','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'min="0" step="'+(k==='qty'?'1':'0.01')+'"':''} value="${esc(x[k]??(k==='qty'?1:''))}" ${['name','qty'].includes(k)?'required':''}></label>`).join('')}<label>Condition<select name="condition">${['New','Used','Open Box'].map(v=>`<option ${x.condition===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Status<select name="status">${['Purchased','Listed','Sold'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></label><button class="primary">Save Item</button>${current?'<button type="button" onclick="removeItem()">Delete item</button>':''}</form>`;renderPhotos()}
+function edit(id){current=items.find(x=>x.id===id)||null;let x=current||{};pics=[...(x.photos||[])];$('head').innerHTML='<h1>Add Item</h1>';$('main').innerHTML=`<form id="form" onsubmit="save(event)"><div class="photo">📷 Add Photos<label>Take picture<input type="file" accept="image/*" capture="environment" onchange="addPhotos(this.files)"></label><label>Choose gallery photos<input type="file" accept="image/*" multiple onchange="addPhotos(this.files)"></label><div id="photos" class="photos"></div></div>${[['number','Item Number','text'],['name','Product Name','text'],['brand','Brand','text'],['qty','Quantity','number'],['retail','Retail Price ($)','number'],['cost','Total purchase cost per unit incl. fees/tax ($)','number'],['resale','Resale Price (Est.) ($)','number'],['sale','Actual Sale Price per unit ($)','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'min="0" step="'+(k==='qty'?'1':'0.01')+'"':''} value="${esc(x[k]??(k==='qty'?1:''))}" ${['name','qty'].includes(k)?'required':''}></label>`).join('')}<label>Condition<select name="condition">${['New','Used','Open Box'].map(v=>`<option ${x.condition===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Status<select name="status">${['Purchased','Listed','Sold'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></label><button class="primary">Save Item</button>${current?'<button type="button" onclick="removeItem()">Delete item</button>':''}</form>`;renderPhotos();setupScanner()}
 function renderPhotos(){$('photos').innerHTML=pics.map((p,i)=>`<div><img class="thumb" src="${p}"><button type="button" onclick="pics.splice(${i},1);renderPhotos()">×</button></div>`).join('')}
 async function addPhotos(files){for(let f of files){try{let im=await createImageBitmap(f),c=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(im.width,im.height));c.width=im.width*scale;c.height=im.height*scale;c.getContext('2d').drawImage(im,0,0,c.width,c.height);pics.push(c.toDataURL('image/jpeg',.8));im.close()}catch(e){alert('Could not read photo')}}renderPhotos()}
 function save(e){e.preventDefault();let x=Object.fromEntries(new FormData(e.target));for(let k of ['qty','retail','cost','resale','sale'])x[k]=Number(x[k]);if(x.qty<1)return alert('Quantity must be at least one');x.id=current?.id||Date.now().toString();x.photos=pics;let t=db.transaction('items','readwrite');t.objectStore('items').put(x);t.oncomplete=()=>load('Inventory');t.onerror=()=>alert('Unable to save')}
 function removeItem(){if(confirm('Delete this item?')){let t=db.transaction('items','readwrite');t.objectStore('items').delete(current.id);t.oncomplete=()=>load('Inventory')}}
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='nellis-backup.json';a.click()}async function restore(f){try{let a=JSON.parse(await f.text());if(!Array.isArray(a)||!a.every(x=>x.id&&x.name))throw Error();let t=db.transaction('items','readwrite');a.forEach(x=>t.objectStore('items').put(x));t.oncomplete=()=>load()}catch(e){alert('Invalid backup')}}
-if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-</script></body></html>
- <script>
-(() => {
-  const originalEdit = edit;
-  let busy = false;
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
+let reader, scanning = false;
 
-  edit = function (...args) {
-    originalEdit(...args);
+async function getReader() {
+  if (!window.Tesseract) {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
+  return Tesseract.createWorker('eng');
+}
 
+function surface(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  return c.getContext('2d', {willReadFrequently:true});
+}
+
+// Locate the largest connected pink patch on a small copy.
+function locate(photo) {
+  const scale = 400 / Math.max(photo.width, photo.height);
+  const ctx = surface(photo.width*scale, photo.height*scale);
+  const {width:w, height:h} = ctx.canvas;
+  ctx.drawImage(photo, 0, 0, w, h);
+  const p = ctx.getImageData(0,0,w,h).data;
+  const mask = new Uint8Array(w*h);
+  for (let i=0; i<mask.length; i++) {
+    const r=p[4*i], g=p[4*i+1], b=p[4*i+2];
+    mask[i] = r>65 && r-g>20 && b>g-14 && b>r*.32;
+  }
+  let patch=[];
+  for (let i=0; i<mask.length; i++) {
+    if (!mask[i]) continue;
+    const group=[i];
+    mask[i]=0;
+    for (let j=0; j<group.length; j++) {
+      const k=group[j];
+      for (const n of [k-w,k+w,k-1,k+1]) {
+        if (mask[n] && Math.abs(n%w-k%w)<=1) {
+          mask[n]=0;
+          group.push(n);
+        }
+      }
+    }
+    if (group.length>patch.length) patch=group;
+  }
+  if (patch.length<120) return {x:photo.width/2,y:photo.height/2,
+    width:photo.width,height:photo.height,angle:0};
+
+  // Fit the smallest rotated rectangle, even for nearly square labels.
+  let best={area:Infinity};
+  for (let deg=-45; deg<45; deg++) {
+    const angle=deg*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
+    let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
+    for (const k of patch) {
+      const x=k%w+.5, y=Math.floor(k/w)+.5;
+      const u=x*c+y*s, v=y*c-x*s;
+      l=Math.min(l,u); r=Math.max(r,u);
+      t=Math.min(t,v); b=Math.max(b,v);
+    }
+    const area=(r-l)*(b-t);
+    if (area<best.area) best={area,angle,
+      x:((l+r)*c-(t+b)*s)/(2*scale), y:((l+r)*s+(t+b)*c)/(2*scale),
+      width:(r-l+1)/scale,height:(b-t+1)/scale};
+  }
+  return best;
+}
+
+function normalized(photo, box, turn) {
+  const w=turn%2?box.height:box.width, h=turn%2?box.width:box.height;
+  const scale=Math.min(1400/w,1800/h,4);
+  const ctx=surface(w*scale,h*scale*1.12);
+  const {width,height}=ctx.canvas;
+  ctx.fillStyle='white';
+  ctx.fillRect(0,0,width,height);
+  ctx.translate(width/2,height/2);
+  ctx.rotate(-box.angle+turn*Math.PI/2);
+  ctx.scale(scale,scale);
+  ctx.drawImage(photo,-box.x,-box.y);
+  // Red channel separates dark ink from a pink background.
+  const image=ctx.getImageData(0,0,width,height), p=image.data;
+  const hist=new Uint32Array(256);
+  for (let i=0;i<p.length;i+=4) hist[p[i]]++;
+  function percentile(f) {
+    let n=width*height*f;
+    for (let i=0;i<256;i++) if ((n-=hist[i])<=0) return i;
+    return 255;
+  }
+  const low=percentile(.04), span=Math.max(35,percentile(.82)-low);
+  const rows=new Uint32Array(height);
+  for (let i=0;i<p.length;i+=4) {
+    p[i]=p[i+1]=p[i+2]=((p[i]-low)/span-.15)*360;
+    if (p[i]<135) rows[Math.floor(i/4)]++;
+  }
+  ctx.putImageData(image,0,0);
+  return {canvas:ctx.canvas,rows};
+}
+
+// Look below the bars first. Keep blank padding around each text line.
+function lineCrops({canvas,rows}) {
+  const w=canvas.width, lines=[];
+  let end=0;
+  for (let y=rows.length-1;y>=0;y--) {
+    if (rows[y]>w*.025) {
+      if (!end) end=y+1;
+    } else if (end) {
+      const h=end-y-1;
+      if (h>=8 && h>w*.018 && h<w*.24 && end>rows.length*.35) {
+        const ctx=surface(w*80/h+40,120);
+        ctx.fillStyle='white';
+        ctx.fillRect(0,0,ctx.canvas.width,120);
+        ctx.drawImage(canvas,0,y+1,w,h,20,20,w*80/h,80);
+        lines.push(ctx.canvas);
+        if (lines.length===2) break;
+      }
+      end=0;
+    }
+  }
+  return lines;
+}
+
+async function readNumber(photo, worker) {
+  const box=locate(photo);
+  const turns=box.width>=box.height?[0,2,1,3]:[1,3,0,2];
+  for (const turn of turns) {
+    const frame=normalized(photo,box,turn);
+    for (const crop of [...lineCrops(frame),frame.canvas]) {
+      const single=crop!==frame.canvas;
+      const {data}=await worker.recognize(crop,{
+        tessedit_char_whitelist:'0123456789', tessedit_pageseg_mode:single?'7':'11'
+      });
+      const hits=data.lines.filter(line=>line.confidence>=60)
+        .map(line=>line.text.replace(/\s/g,'')).filter(s=>/^\d{10}$/.test(s));
+      if (new Set(hits).size===1) return hits[0];
+    }
+  }
+}
+
+function setupScanner() {
     const field = document.querySelector('[name="number"]');
     const box = document.createElement('div');
 
@@ -33,7 +167,7 @@ if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.s
         accept="image/*" capture="environment"
         style="display:none">
       <p id="scanMessage" class="muted">
-        Text Scanner V5
+        Center one pink label and include all 10 printed digits.
       </p>`;
 
     field.parentElement.after(box);
@@ -43,139 +177,44 @@ if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.s
     const message = box.querySelector('#scanMessage');
 
     button.onclick = () => {
-      if (!busy) {
-        camera.value = '';
+      if (!scanning) {
+        camera.value='';
         camera.click();
       }
     };
-
-    camera.onchange = async () => {
-      const photo = camera.files[0];
-      if (!photo || busy) return;
-
-      busy = true;
-      button.disabled = true;
-      let worker;
-      let bitmap;
-
-      message.textContent = 'Reading printed number...';
-
+    camera.onchange=async () => {
+      const file=camera.files[0];
+      if (!file || scanning) return;
+      scanning=button.disabled=true;
+      const before=field.value;
+      message.textContent='Reading printed number...';
+      let bitmap, timer;
       try {
-        if (!window.Tesseract) {
-          await new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-            script.onload = resolve;
-            script.onerror = () => reject(new Error('OCR download failed'));
-            document.head.appendChild(script);
-          });
+        bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
+        reader ??= getReader();
+        const number=await Promise.race([
+          reader.then(worker=>readNumber(bitmap,worker)),
+          new Promise((_,reject)=>{timer=setTimeout(reject,45000);})
+        ]);
+        if (!field.isConnected || field.value!==before) {
+          message.textContent='Item number changed. Scan again if needed.';
+        } else if (number) {
+          field.value=number;
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          message.textContent='Verify number: '+number;
+        } else {
+          message.textContent='No clear 10-digit number. Move closer and try again.';
         }
-
-        worker = await Tesseract.createWorker('eng');
-
-        bitmap = await createImageBitmap(photo);
-      const source = document.createElement('canvas');
-const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
-source.width = Math.round(bitmap.width * scale);
-source.height = Math.round(bitmap.height * scale);
-
-const sc = source.getContext('2d');
-sc.drawImage(bitmap, 0, 0, source.width, source.height);
-
-const pixels = sc.getImageData(0, 0, source.width, source.height).data;
-
-let left = source.width, top = source.height;
-let right = 0, bottom = 0;
-let count = 0, sx = 0, sy = 0;
-let sxx = 0, syy = 0, sxy = 0;
-
-for (let y = 0; y < source.height; y += 3) {
-  for (let x = 0; x < source.width; x += 3) {
-    const i = (y * source.width + x) * 4;
-    const r = pixels[i], g = pixels[i+1], b = pixels[i+2];
-
-    if (r > 90 && r-g > 22 && r-b > 12) {
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.min(top, y);
-      bottom = Math.max(bottom, y);
-      count++;
-      sx += x; sy += y;
-      sxx += x*x; syy += y*y; sxy += x*y;
-    }
-  }
-}
-
-let tilt = 0;
-if (count > 100) {
-  tilt = Math.atan2(
-    2 * (sxy/count - sx*sy/count/count),
-    sxx/count - sx*sx/count/count -
-    syy/count + sy*sy/count/count
-  ) * 90 / Math.PI;
-} else {
-  left = 0; top = 0;
-  right = source.width; bottom = source.height;
-}
-
-const w = right-left+1;
-const h = bottom-top+1;
-const canvas = document.createElement('canvas');
-const ctx = canvas.getContext('2d');
-
-let found = false;
-
-for (const angle of [-tilt, 180-tilt, 90-tilt, 270-tilt]) {
-  const a = angle * Math.PI / 180;
-
-  canvas.width = Math.ceil(Math.abs(w*Math.cos(a)) + Math.abs(h*Math.sin(a)));
-  canvas.height = Math.ceil(Math.abs(w*Math.sin(a)) + Math.abs(h*Math.cos(a)));
-
-  ctx.fillStyle = 'white';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.translate(canvas.width/2, canvas.height/2);
-  ctx.rotate(a);
-  ctx.filter = 'grayscale(100%) contrast(180%)';
-  ctx.drawImage(source, left, top, w, h, -w/2, -h/2, w, h);
-
-  for (const mode of ['11', '6']) {
-    await worker.setParameters({
-      tessedit_char_whitelist: '0123456789',
-      tessedit_pageseg_mode: mode
-    });
-
-    const result = await worker.recognize(canvas);
-
-    const numbers = [...new Set(
-      result.data.text.match(/\b\d{10}\b/g) || []
-    )];
-
-    if (numbers.length === 1) {
-      field.value = numbers[0];
-      message.textContent = 'Verify number: ' + numbers[0];
-      found = true;
-      break;
-    }
-  }
-
-  if (found) break;
-}
-
-if (!found) {
-  message.textContent = 'Number not detected. Try again with better lighting.';
-}
-        } catch (error) {
-        message.textContent = 'Scanner error: ' + (error.message || error);
+      } catch {
+        reader?.then(worker=>worker.terminate()).catch(()=>{});
+        reader=null;
+        message.textContent='Scan failed. Check your connection and try again.';
       } finally {
-        if (bitmap) bitmap.close();
-        if (worker) {
-          try { await worker.terminate(); } catch (e) {}
-        }
-        camera.value = '';
-        busy = false;
-        button.disabled = false;
+        clearTimeout(timer);
+        bitmap?.close();
+        camera.value='';
+        scanning=button.disabled=false;
       }
     };
-  };
-})();
-</script>
+}
+</script></body></html>
