@@ -1,4 +1,4 @@
-const CACHE = 'nellis-auction-shell-v3';
+const CACHE = 'nellis-auction-shell-v4';
 const assets = ['./','index.html','manifest.json','icon-192.png','icon-512.png'];
 const urls = assets.map(path => new URL(path,self.registration.scope).href);
 
