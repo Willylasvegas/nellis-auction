@@ -3,9 +3,9 @@
 let db,items=[],pics=[],current=null,filter='All';const $=id=>document.getElementById(id), money=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD'}), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const req=indexedDB.open('nellis-inventory',1);req.onupgradeneeded=()=>req.result.createObjectStore('items',{keyPath:'id'});req.onsuccess=()=>{db=req.result;load()};req.onerror=()=>alert('Storage unavailable. Open in Chrome.');function load(page='Home'){let r=db.transaction('items').objectStore('items').getAll();r.onsuccess=()=>{items=r.result;show(page)}}function totals(){let investment=items.reduce((s,x)=>s+x.cost*x.qty,0),sold=items.filter(x=>x.status==='Sold'),sales=sold.reduce((s,x)=>s+x.sale*x.qty,0),profit=sales-sold.reduce((s,x)=>s+x.cost*x.qty,0);return {investment,sales,profit}}
 function overview(){let t=totals();return `<div class="card"><h2>Business Overview</h2><div class="stats"><div>Investment<strong>${money(t.investment)}</strong></div><div>Sales<strong>${money(t.sales)}</strong></div><div>Net Profit<strong>${money(t.profit)}</strong></div></div><p class="muted">All time · profit on sold inventory</p></div>`}
-function show(page){$('head').innerHTML=page==='Home'?'<div style="font-size:52px">📦⚒️</div><h1>Nellis Auction</h1>':`<h1>${page}</h1>`;if(page==='Home'){$('main').innerHTML='<div class="tiles">'+[['Inventory','📦'],['Add Item','✚'],['Auctions','⚒'],['Listings','▣'],['Sales','$'],['Reports','▥']].map(([n,i])=>`<button onclick="${n==='Add Item'?'edit()':`show('${n}')`}"><b>${i}</b>${n}</button>`).join('')+'</div>'+overview();return}if(page==='Reports'){$('main').innerHTML=overview()+`<div class="card">Items: ${items.reduce((s,x)=>s+x.qty,0)}<br>Estimated resale inventory: ${money(items.filter(x=>x.status!=='Sold').reduce((s,x)=>s+x.resale*x.qty,0))}</div>`;return}if(page==='Settings'){$('main').innerHTML='<div class="card"><p>Data is stored on this device. Export backups regularly.</p><button onclick="backup()">Export backup</button><label>Restore backup<input type="file" accept="application/json" onchange="restore(this.files[0])"></label></div>';return}filter=({Auctions:'Purchased',Listings:'Listed',Sales:'Sold'})[page]||'All';$('main').innerHTML='<input id="search" placeholder="Search items..." oninput="list()"><div class="filters">'+['All','Purchased','Listed','Sold'].map(s=>`<button onclick="filter='${s}';list()">${s} (${items.filter(x=>s==='All'||x.status===s).length})</button>`).join('')+'</div><div class="card" id="list"></div>';list()}
+function show(page){cancelScan?.();$('head').innerHTML=page==='Home'?'<div style="font-size:52px">📦⚒️</div><h1>Nellis Auction</h1>':`<h1>${page}</h1>`;if(page==='Home'){$('main').innerHTML='<div class="tiles">'+[['Inventory','📦'],['Add Item','✚'],['Auctions','⚒'],['Listings','▣'],['Sales','$'],['Reports','▥']].map(([n,i])=>`<button onclick="${n==='Add Item'?'edit()':`show('${n}')`}"><b>${i}</b>${n}</button>`).join('')+'</div>'+overview();return}if(page==='Reports'){$('main').innerHTML=overview()+`<div class="card">Items: ${items.reduce((s,x)=>s+x.qty,0)}<br>Estimated resale inventory: ${money(items.filter(x=>x.status!=='Sold').reduce((s,x)=>s+x.resale*x.qty,0))}</div>`;return}if(page==='Settings'){$('main').innerHTML='<div class="card"><p>Data is stored on this device. Export backups regularly.</p><button onclick="backup()">Export backup</button><label>Restore backup<input type="file" accept="application/json" onchange="restore(this.files[0])"></label></div>';return}filter=({Auctions:'Purchased',Listings:'Listed',Sales:'Sold'})[page]||'All';$('main').innerHTML='<input id="search" placeholder="Search items..." oninput="list()"><div class="filters">'+['All','Purchased','Listed','Sold'].map(s=>`<button onclick="filter='${s}';list()">${s} (${items.filter(x=>s==='All'||x.status===s).length})</button>`).join('')+'</div><div class="card" id="list"></div>';list()}
 function list(){let q=$('search').value.toLowerCase();$('list').innerHTML=items.filter(x=>(filter==='All'||x.status===filter)&&[x.name,x.brand,x.number].join(' ').toLowerCase().includes(q)).map(x=>`<div class="item" onclick="edit('${x.id}')">${x.photos?.[0]?`<img class="thumb" src="${x.photos[0]}">`:'📦'}<div><b>#${esc(x.number)} ${esc(x.name)}</b><div class="muted">${esc(x.brand)} · Qty ${x.qty} · ${x.condition}</div><div>Retail ${money(x.retail)} · Resale ${money(x.resale)}</div><small>${x.status}</small></div></div>`).join('')||'No items yet.'}
-function edit(id){current=items.find(x=>x.id===id)||null;let x=current||{};pics=[...(x.photos||[])];$('head').innerHTML='<h1>Add Item</h1>';$('main').innerHTML=`<form id="form" onsubmit="save(event)"><div class="photo">📷 Add Photos<label>Take picture<input type="file" accept="image/*" capture="environment" onchange="addPhotos(this.files)"></label><label>Choose gallery photos<input type="file" accept="image/*" multiple onchange="addPhotos(this.files)"></label><div id="photos" class="photos"></div></div>${[['number','Item Number','text'],['name','Product Name','text'],['brand','Brand','text'],['qty','Quantity','number'],['retail','Retail Price ($)','number'],['cost','Total purchase cost per unit incl. fees/tax ($)','number'],['resale','Resale Price (Est.) ($)','number'],['sale','Actual Sale Price per unit ($)','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'min="0" step="'+(k==='qty'?'1':'0.01')+'"':''} value="${esc(x[k]??(k==='qty'?1:''))}" ${['name','qty'].includes(k)?'required':''}></label>`).join('')}<label>Condition<select name="condition">${['New','Used','Open Box'].map(v=>`<option ${x.condition===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Status<select name="status">${['Purchased','Listed','Sold'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></label><button class="primary">Save Item</button>${current?'<button type="button" onclick="removeItem()">Delete item</button>':''}</form>`;renderPhotos();setupScanner()}
+function edit(id){cancelScan?.();current=items.find(x=>x.id===id)||null;let x=current||{};pics=[...(x.photos||[])];$('head').innerHTML='<h1>Add Item</h1>';$('main').innerHTML=`<form id="form" onsubmit="save(event)"><div class="photo">📷 Add Photos<label>Take picture<input type="file" accept="image/*" capture="environment" onchange="addPhotos(this.files)"></label><label>Choose gallery photos<input type="file" accept="image/*" multiple onchange="addPhotos(this.files)"></label><div id="photos" class="photos"></div></div>${[['number','Item Number','text'],['name','Product Name','text'],['brand','Brand','text'],['qty','Quantity','number'],['retail','Retail Price ($)','number'],['cost','Total purchase cost per unit incl. fees/tax ($)','number'],['resale','Resale Price (Est.) ($)','number'],['sale','Actual Sale Price per unit ($)','number']].map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t}" ${t==='number'?'min="0" step="'+(k==='qty'?'1':'0.01')+'"':''} value="${esc(x[k]??(k==='qty'?1:''))}" ${['name','qty'].includes(k)?'required':''}></label>`).join('')}<label>Condition<select name="condition">${['New','Used','Open Box'].map(v=>`<option ${x.condition===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Status<select name="status">${['Purchased','Listed','Sold'].map(v=>`<option ${x.status===v?'selected':''}>${v}</option>`).join('')}</select></label><button class="primary">Save Item</button>${current?'<button type="button" onclick="removeItem()">Delete item</button>':''}</form>`;renderPhotos();setupScanner()}
 function renderPhotos(){$('photos').innerHTML=pics.map((p,i)=>`<div><img class="thumb" src="${p}"><button type="button" onclick="pics.splice(${i},1);renderPhotos()">×</button></div>`).join('')}
 async function addPhotos(files){for(let f of files){try{let im=await createImageBitmap(f),c=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(im.width,im.height));c.width=im.width*scale;c.height=im.height*scale;c.getContext('2d').drawImage(im,0,0,c.width,c.height);pics.push(c.toDataURL('image/jpeg',.8));im.close()}catch(e){alert('Could not read photo')}}renderPhotos()}
 function save(e){e.preventDefault();let x=Object.fromEntries(new FormData(e.target));for(let k of ['qty','retail','cost','resale','sale'])x[k]=Number(x[k]);if(x.qty<1)return alert('Quantity must be at least one');x.id=current?.id||Date.now().toString();x.photos=pics;let t=db.transaction('items','readwrite');t.objectStore('items').put(x);t.oncomplete=()=>load('Inventory');t.onerror=()=>alert('Unable to save')}
@@ -31,7 +31,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     });
   }).catch(()=>{});
 }
-let reader, scanning = false;
+let cancelScan;
 
 async function getReader() {
   if (!window.Tesseract) {
@@ -274,54 +274,85 @@ function setupScanner() {
         accept="image/*" capture="environment"
         style="display:none">
       <p id="scanMessage" class="muted">
-        Scanner 6 · Center the printed 10 digits.
+        Scanner 7 · Center the printed 10 digits.
       </p>`;
 
     field.parentElement.after(box);
 
-    const camera = box.querySelector('#scanCamera');
     const button = box.querySelector('#scanBtn');
     const message = box.querySelector('#scanMessage');
+    let camera = box.querySelector('#scanCamera');
 
+    function resetCamera() {
+      const fresh = camera.cloneNode(false);
+      camera.replaceWith(fresh);
+      camera = fresh;
+      camera.onchange = scan;
+    }
+    camera.onchange = scan;
     button.onclick = () => {
-      if (!scanning) {
-        camera.value='';
-        camera.click();
+      if (cancelScan) {
+        cancelScan();
+        return;
       }
+      resetCamera();
+      camera.click();
     };
-    camera.onchange=async () => {
-      const file=camera.files[0];
-      if (!file || scanning) return;
-      scanning=button.disabled=true;
-      const before=field.value;
-      message.textContent='Reading printed number...';
-      let bitmap, timer;
-      try {
-        bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
-        reader ??= getReader();
-        const number=await Promise.race([
-          reader.then(worker=>readNumber(bitmap,worker)),
-          new Promise((_,reject)=>{timer=setTimeout(reject,45000);})
-        ]);
-        if (!field.isConnected || field.value!==before) {
-          message.textContent='Item number changed. Scan again if needed.';
-        } else if (number) {
-          field.value=number;
-          field.dispatchEvent(new Event('input',{bubbles:true}));
-          message.textContent='Verify number: '+number;
-        } else {
-          message.textContent='Keep all 10 digits in view with space at both ends. Tap to focus, then retake.';
-        }
-      } catch {
-        reader?.then(worker=>worker.terminate()).catch(()=>{});
-        reader=null;
-        message.textContent='Scan failed. Check your connection and try again.';
-      } finally {
+
+    async function scan() {
+      const file = camera.files[0];
+      if (!file || cancelScan || !field.isConnected) return;
+      camera.value = '';
+      const before = field.value;
+      const label = button.textContent;
+      let bitmap, worker, timer, stopped = false;
+
+      function finish() {
+        if (stopped) return;
+        stopped = true;
         clearTimeout(timer);
         bitmap?.close();
-        camera.value='';
-        scanning=button.disabled=false;
+        worker?.terminate().catch(()=>{});
+        cancelScan = undefined;
+        button.textContent = label;
+        resetCamera();
       }
-    };
+      cancelScan = () => {
+        message.textContent = 'Scan canceled. Ready to scan again.';
+        finish();
+      };
+      button.textContent = 'Cancel scan';
+      message.textContent = 'Opening photo…';
+      // Cover decoding as well as OCR. Late results belong to this scan only.
+      timer = setTimeout(() => {
+        message.textContent = 'Scan timed out. Tap Scan Item Number to retry.';
+        finish();
+      },45000);
+      try {
+        bitmap = await createImageBitmap(file,{imageOrientation:'from-image'});
+        if (stopped) { bitmap.close(); return; }
+        message.textContent = 'Starting text reader…';
+        worker = await getReader();
+        if (stopped) { await worker.terminate(); return; }
+        message.textContent = 'Reading printed number…';
+        const number = await readNumber(bitmap,worker);
+        if (stopped || !field.isConnected) return;
+        if (field.value !== before) {
+          message.textContent = 'Item number changed. Scan again if needed.';
+        } else if (number) {
+          field.value = number;
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          message.textContent = 'Verify number: '+number;
+        } else {
+          message.textContent = 'No clear reading. Keep all 10 digits in view and try again.';
+        }
+      } catch {
+        if (!stopped) message.textContent = !bitmap ? 'Could not open photo. Try again.' :
+          !worker ? 'Text reader unavailable. Check your connection and retry.' :
+          'Reading interrupted. Tap Scan Item Number to retry.';
+      } finally {
+        finish();
+      }
+    }
 }
 </script></body></html>
