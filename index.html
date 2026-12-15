@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="nellis-scanner" content="9"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0754ad"><link rel="manifest" href="manifest.json"><title>Nellis Auction</title><style>
+<!doctype html><html><head><meta charset="utf-8"><meta name="nellis-scanner" content="10"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0754ad"><link rel="manifest" href="manifest.json"><title>Nellis Auction</title><style>
 *{box-sizing:border-box}body{margin:0;background:#edf3fa;color:#102039;font:16px system-ui}header{background:linear-gradient(125deg,#003574,#0865d0);color:white;text-align:center;padding:26px 12px;border-radius:0 0 24px 24px}h1{margin:5px;font-size:32px}main{max-width:650px;margin:auto;padding:15px 15px 95px}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}button{cursor:pointer;font:inherit;border:0;border-radius:12px;padding:12px;background:#e4effc;color:#0754ad;font-weight:700}.tiles button{background:white;box-shadow:0 3px 9px #163b6520;color:#102039;min-height:100px}.tiles b{display:block;font-size:30px;color:#0865d0}.card{background:white;border-radius:16px;padding:16px;margin-top:15px;box-shadow:0 3px 12px #163b6515}.stats{display:flex;justify-content:space-between;gap:8px}.stats strong{display:block;color:#087d44;font-size:19px}nav{position:fixed;bottom:0;background:white;display:flex;justify-content:space-around;width:100%;padding:9px 0;box-shadow:0 -2px 12px #0001}nav button{font-size:12px;background:white;padding:8px}label{display:block;font-weight:600;margin:12px 0}input,select{display:block;width:100%;padding:11px;border:1px solid #cbd6e4;border-radius:8px;font:inherit;margin-top:5px;background:white}.primary{background:#0865d0;color:white;width:100%;margin-top:12px}.photo{border:2px dashed #8bb5e8;text-align:center;padding:14px;border-radius:12px}.thumb{width:72px;height:72px;object-fit:cover;border-radius:8px}.item{display:flex;gap:12px;align-items:center;border-bottom:1px solid #e5ebf3;padding:12px 0}.item div{flex:1}.muted{font-size:13px;color:#52647a}.filters{display:flex;gap:5px;flex-wrap:wrap}.filters button{font-size:12px}h2{margin:0 0 12px} .photos{display:flex;gap:5px;flex-wrap:wrap}</style></head><body><header id="head"></header><main id="main"></main><nav><button onclick="show('Home')">⌂<br>Home</button><button onclick="show('Inventory')">▣<br>Inventory</button><button onclick="edit()">➕<br>Add</button><button onclick="show('Reports')">▥<br>Reports</button><button onclick="show('Settings')">⚙<br>Settings</button></nav><script>
 let db,items=[],pics=[],current=null,filter='All';const $=id=>document.getElementById(id), money=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD'}), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const req=indexedDB.open('nellis-inventory',1);req.onupgradeneeded=()=>req.result.createObjectStore('items',{keyPath:'id'});req.onsuccess=()=>{db=req.result;load('Startup')};req.onerror=()=>alert('Storage unavailable. Open in Chrome.');function load(page='Home'){let r=db.transaction('items').objectStore('items').getAll();r.onsuccess=()=>{items=r.result;if(page==="Startup")resumeScanner();else show(page)}}function totals(){let investment=items.reduce((s,x)=>s+x.cost*x.qty,0),sold=items.filter(x=>x.status==='Sold'),sales=sold.reduce((s,x)=>s+x.sale*x.qty,0),profit=sales-sold.reduce((s,x)=>s+x.cost*x.qty,0);return {investment,sales,profit}}
@@ -55,7 +55,7 @@ function resumeScanner() {
   const field=document.querySelector('[name=number]');
   field.value=number;
   field.dispatchEvent(new Event('input',{bubbles:true}));
-  $('scanMessage').textContent='Scanner 9 · Restored unsaved number. Check item details before saving.';
+  $('scanMessage').textContent='Scanner 10 · Restored unsaved number. Check item details before saving.';
 }
 
 async function getReader() {
@@ -212,6 +212,58 @@ function inkAngle(photo, vertical) {
   return angle;
 }
 
+// Find a baseline of ten similarly sized ink components, independent of
+// sticker edges. Tall bars and the vertical side code are excluded.
+function digitLine(canvas) {
+  const {width:w,height:h}=canvas;
+  const pixels=canvas.getContext('2d').getImageData(0,0,w,h).data;
+  const ink=new Uint8Array(w*h);
+  for(let i=0;i<ink.length;i++) ink[i]=pixels[4*i]<118;
+  const letters=[], queue=new Int32Array(w*h);
+  for(let i=0;i<ink.length;i++) {
+    if(!ink[i]) continue;
+    let left=w,right=0,top=h,bottom=0,count=1;
+    queue[0]=i;
+    ink[i]=0;
+    for(let j=0;j<count;j++) {
+      const k=queue[j],x=k%w,y=Math.floor(k/w);
+      left=Math.min(left,x);right=Math.max(right,x);
+      top=Math.min(top,y);bottom=Math.max(bottom,y);
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+        const n=k+dy*w+dx;
+        if(ink[n] && x+dx>=0 && x+dx<w) {
+          ink[n]=0;
+          queue[count++]=n;
+        }
+      }
+    }
+    const height=bottom-top+1,width=right-left+1;
+    if(height<Math.max(10,w*.016) || height>w*.22 || width<height*.18 ||
+       width>height*.98 || count<height*width*.12) continue;
+    letters.push({x:(left+right)/2,y:(top+bottom)/2,height,left,right});
+  }
+  letters.sort((a,b)=>a.x-b.x);
+  for(const first of letters) {
+    const size=first.height;
+    const row=letters.filter(g=>Math.abs(g.y-first.y)<size*.8 &&
+      Math.abs(g.height-size)<size*.32);
+    if(row.length!==10) continue;
+    const last=row[9],span=last.x-row[0].x,step=span/9;
+    if(step<size*.42 || step>size*1.45) continue;
+    const slope=(last.y-row[0].y)/span;
+    if(row.some((g,i)=>Math.abs(g.x-row[0].x-i*step)>step*.38 ||
+      Math.abs(g.y-row[0].y-slope*(g.x-row[0].x))>size*.22)) continue;
+    const ctx=surface(80*(last.right-row[0].left)/size+64,144);
+    ctx.fillStyle='white';
+    ctx.fillRect(0,0,ctx.canvas.width,144);
+    ctx.translate(ctx.canvas.width/2,72);
+    ctx.scale(80/size,80/size);
+    ctx.rotate(-Math.atan(slope));
+    ctx.drawImage(canvas,-(row[0].left+last.right)/2,-(row[0].y+last.y)/2);
+    return ctx.canvas;
+  }
+}
+
 async function recognizeFrame(frame,worker,full=true) {
   const crops=lineCrops(frame);
   const {canvas,canvas:{width:w,height:h}}=frame;
@@ -239,6 +291,8 @@ async function recognizeFrame(frame,worker,full=true) {
     wide.drawImage(canvas,0,h*.65,w,h*.21,20,20,w,h*.21);
     crops.unshift(wide.canvas);
   }
+  const digits=digitLine(canvas);
+  if (digits) crops.unshift(digits);
   for (const crop of crops) {
     const single=crop!==frame.canvas;
     const {data}=await worker.recognize(crop,{
@@ -306,7 +360,7 @@ function setupScanner() {
         accept="image/*" capture="environment"
         style="display:none">
       <p id="scanMessage" class="muted">
-        Scanner 9 · Center the printed 10 digits.
+        Scanner 10 · Center the printed 10 digits.
       </p>`;
 
     field.parentElement.after(box);
@@ -315,72 +369,6 @@ function setupScanner() {
     const message = box.querySelector('#scanMessage');
     let camera = box.querySelector('#scanCamera');
 
-    let preview;
-    function offerRetry(photo,file) {
-      const region=locate(photo);
-      const w=Math.min(photo.width,region.width*1.25+region.height*Math.abs(Math.sin(region.angle)));
-      const h=Math.min(photo.height,region.height*1.25+region.width*Math.abs(Math.sin(region.angle)));
-      const x=Math.max(0,Math.min(photo.width-w,region.x-w/2));
-      const y=Math.max(0,Math.min(photo.height-h,region.y-h/2));
-      const scale=Math.min(1,1200/Math.max(w,h));
-      const ctx=surface(w*scale,h*scale);
-      const c=preview=ctx.canvas;
-      c.style.cssText='display:block;width:100%;max-height:48vh;object-fit:contain;touch-action:none;border-radius:10px;background:#102039';
-      c.setAttribute('aria-label','Drag from the first printed digit to the last to retry');
-      const draw=()=>ctx.drawImage(photo,x,y,w,h,0,0,c.width,c.height);
-      draw();
-      const original=ctx.getImageData(0,0,c.width,c.height);
-      message.after(c);
-      message.textContent='Scanner 9 · Drag from the first digit to the last on this photo to retry.';
-      function point(e) {
-        const rect=c.getBoundingClientRect();
-        const ratio=Math.min(rect.width/w,rect.height/h);
-        return {x:x+w/2+(e.clientX-rect.left-rect.width/2)/ratio,
-                y:y+h/2+(e.clientY-rect.top-rect.height/2)/ratio};
-      }
-      let start;
-      c.onpointerdown=e=>{
-        if (!e.isPrimary || cancelScan) return;
-        start=point(e);
-        c.setPointerCapture(e.pointerId);
-      };
-      c.onpointermove=e=>{
-        if (!start || !e.isPrimary) return;
-        const end=point(e);
-        ctx.putImageData(original,0,0);
-        ctx.strokeStyle='#00d4ff99';
-        ctx.lineWidth=Math.max(4,c.width/65);
-        ctx.beginPath();
-        ctx.moveTo((start.x-x)*scale,(start.y-y)*scale);
-        ctx.lineTo((end.x-x)*scale,(end.y-y)*scale);
-        ctx.stroke();
-      };
-      c.onpointercancel=()=>{start=null;ctx.putImageData(original,0,0);};
-      c.onpointerup=e=>{
-        if (!start || !e.isPrimary) return;
-        const end=point(e), dx=end.x-start.x, dy=end.y-start.y;
-        const length=Math.hypot(dx,dy);
-        const line={x:(start.x+end.x)/2,y:(start.y+end.y)/2,
-          angle:Math.atan2(dy,dx),width:length*1.29,height:length*.18};
-        c.onpointercancel();
-        if (length>=40) scan(file,line);
-      };
-    }
-
-    async function selectedNumber(photo,worker,line) {
-      for (const factor of [1,.85,1.25]) {
-        const {canvas}=normalized(photo,{...line,height:line.height*factor},0);
-        const padded=surface(canvas.width+64,canvas.height+64);
-        padded.fillStyle='white';
-        padded.fillRect(0,0,padded.canvas.width,padded.canvas.height);
-        padded.drawImage(canvas,32,32);
-        const {data}=await worker.recognize(padded.canvas,{
-          tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'
-        });
-        const digits=data.text.replace(/\s/g,'');
-        if (/^\d{10}$/.test(digits) && data.confidence>=60) return digits;
-      }
-    }
     function resetCamera() {
       const fresh = camera.cloneNode(false);
       camera.replaceWith(fresh);
@@ -397,10 +385,10 @@ function setupScanner() {
       camera.click();
     };
 
-    async function scan(file,line) {
+    async function scan(file) {
 
       if (!file || cancelScan || !field.isConnected) return;
-      preview?.remove(); preview=undefined; camera.value = '';
+      camera.value = '';
       const before = field.value;
       const label = button.textContent;
       let bitmap, worker, timer, stopped = false;
@@ -433,16 +421,16 @@ function setupScanner() {
         worker = await getReader();
         if (stopped) { await worker.terminate(); return; }
         message.textContent = 'Reading printed number…';
-        const number = line ? await selectedNumber(bitmap,worker,line) : await readNumber(bitmap,worker);
+        const number = await readNumber(bitmap,worker);
         if (stopped || !field.isConnected) return;
         if (field.value !== before) {
           message.textContent = 'Item number changed. Scan again if needed.';
         } else if (number) {
           field.value = number;
           field.dispatchEvent(new Event('input',{bubbles:true}));
-          message.textContent = 'Verify number: '+number;
+          message.textContent = '';
         } else {
-          offerRetry(bitmap,file);
+          message.textContent='Could not read 10 digits. Center just the printed number and retry.';
         }
       } catch {
         if (!stopped) message.textContent = !bitmap ? 'Could not open photo. Try again.' :

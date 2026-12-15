@@ -27,7 +27,7 @@ async function openScanner(){
     const response=await fetch(target,{cache:'no-store',signal:controller.signal});
     if (!response.ok) throw Error();
     const html=await response.text();
-    if (!html.includes('name="nellis-scanner"') || !html.includes('function offerRetry(')) throw Error();
+    if (!html.includes('name="nellis-scanner"') || !html.includes('function digitLine(')) throw Error();
     statusText.textContent='Opening Add Item…';
     location.replace(target.href);
   } catch {
