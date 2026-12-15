@@ -74,3 +74,51 @@ if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.s
   };
 })();
 </script>
+ <script>
+(() => {
+  const previousEdit = edit;
+  edit = function (...args) {
+    previousEdit(...args);
+    const camera = document.getElementById('scanCamera');
+    const message = document.getElementById('scanMessage');
+    const field = document.querySelector('[name="number"]');
+
+    camera.onchange = async () => {
+      const photo = camera.files[0];
+      if (!photo) return;
+      message.textContent = 'Reading barcode...';
+
+      try {
+        if (!window.ZXing) {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.appendChild(script);
+          });
+        }
+
+        const reader = new ZXing.BrowserMultiFormatReader();
+        const url = URL.createObjectURL(photo);
+        try {
+          const result = await reader.decodeFromImageUrl(url);
+          const number = result.getText().trim();
+
+          if (/^\d{10}$/.test(number)) {
+            field.value = number;
+            message.textContent = 'Item number detected: ' + number;
+          } else {
+            message.textContent = 'Please scan only the pink Nellis barcode.';
+          }
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      } catch (error) {
+        message.textContent = 'Scan failed. Move closer to the pink barcode and retry.';
+      }
+      camera.value = '';
+    };
+  };
+})();
+ </script>
