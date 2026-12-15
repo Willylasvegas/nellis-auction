@@ -164,4 +164,18 @@ for (const angle of [-tilt, 180-tilt, 90-tilt, 270-tilt]) {
 if (!found) {
   message.textContent = 'Number not detected. Try again with better lighting.';
 }
-  
+        } catch (error) {
+        message.textContent = 'Scanner error: ' + (error.message || error);
+      } finally {
+        if (bitmap) bitmap.close();
+        if (worker) {
+          try { await worker.terminate(); } catch (e) {}
+        }
+        camera.value = '';
+        busy = false;
+        button.disabled = false;
+      }
+    };
+  };
+})();
+</script>
