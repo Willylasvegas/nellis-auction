@@ -13,3 +13,64 @@ function removeItem(){if(confirm('Delete this item?')){let t=db.transaction('ite
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='nellis-backup.json';a.click()}async function restore(f){try{let a=JSON.parse(await f.text());if(!Array.isArray(a)||!a.every(x=>x.id&&x.name))throw Error();let t=db.transaction('items','readwrite');a.forEach(x=>t.objectStore('items').put(x));t.oncomplete=()=>load()}catch(e){alert('Invalid backup')}}
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
+<script>
+(() => {
+  const originalEdit = edit;
+  let worker;
+  edit = function (...args) {
+    originalEdit(...args);
+    const field = document.querySelector('[name="number"]');
+    const box = document.createElement('div');
+    box.innerHTML = `
+      <button type="button" id="scanBtn"
+        style="width:100%;background:#0865d0;color:white">
+        📷 Scan Item Number
+      </button>
+      <input type="file" id="scanCamera"
+        accept="image/*" capture="environment"
+        style="display:none">
+      <p id="scanMessage" class="muted"></p>`;
+    field.parentElement.after(box);
+    const camera = box.querySelector('#scanCamera');
+    const message = box.querySelector('#scanMessage');
+    box.querySelector('#scanBtn').onclick = () => camera.click();
+    camera.onchange = async () => {
+      const photo = camera.files[0];
+      if (!photo) return;
+      message.textContent = 'Scanning item number...';
+      try {
+        if (!window.Tesseract) {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.appendChild(script);
+          });
+        }
+        if (!worker) {
+          worker = await Tesseract.createWorker('eng');
+        }
+        await worker.setParameters({
+          tessedit_char_whitelist: '0123456789'
+        });
+        const result = await worker.recognize(photo);
+        const numbers = [...new Set(
+          result.data.text.match(/\d+/g) || []
+        )];
+        if (numbers.length === 1) {
+          field.value = numbers[0];
+          message.textContent = 'Number detected. Verify before saving.';
+        } else {
+          message.textContent = numbers.length
+            ? 'Numbers found: ' + numbers.join(', ') + '. Enter the correct one.'
+            : 'No number found. Please try again.';
+        }
+      } catch (error) {
+        message.textContent = 'Scan failed. Check internet and retry.';
+      }
+      camera.value = '';
+    };
+  };
+})();
+</script>
