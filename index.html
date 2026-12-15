@@ -170,6 +170,23 @@ function inkAngle(photo, vertical) {
 
 async function recognizeFrame(frame,worker,full=true) {
   const crops=lineCrops(frame);
+  const {canvas,canvas:{width:w,height:h}}=frame;
+  // On wide pink stickers the short vertical code occupies the right edge.
+  // Isolate the printed line beneath the bars before segmenting the whole label.
+  if (w>1.35*h && w<2.6*h) {
+    const strip=surface(w*.64+40,h*.22+40);
+    strip.fillStyle='white';
+    strip.fillRect(0,0,strip.canvas.width,strip.canvas.height);
+    strip.drawImage(canvas,w*.12,h*.65,w*.64,h*.22,20,20,w*.64,h*.22);
+    // Reject a cut through ink so a longer number cannot become ten digits.
+    const clearEdge=x=>{
+      const pixels=strip.getImageData(x,20,Math.ceil(w*.025),Math.floor(h*.22)).data;
+      let dark=0;
+      for (let i=0;i<pixels.length;i+=4) if (pixels[i]<130) dark++;
+      return dark<pixels.length*.0025;
+    };
+    if (clearEdge(20) && clearEdge(20+Math.floor(w*.615))) crops.unshift(strip.canvas);
+  }
   if (full) crops.push(frame.canvas);
   for (const crop of crops) {
     const single=crop!==frame.canvas;
