@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0754ad">
+<title>Open scanner · Nellis Auction</title>
+<style>
+body{background:#edf3fa;color:#102039;font:16px system-ui;margin:0}
+main{max-width:28rem;margin:12vh auto;padding:24px}
+h1{color:#0754ad}button{padding:14px;background:#0865d0;border:0;border-radius:12px;color:white;font:inherit;width:100%}
+</style>
+<main>
+<h1>Nellis Auction</h1>
+<p id="status" role="status">Checking the latest scanner…</p>
+<button hidden id="retry">Try again</button>
+</main>
+<script>
+const statusText=document.getElementById('status');
+const retry=document.getElementById('retry');
+retry.onclick=()=>location.reload();
+async function openScanner(){
+  const target=new URL('index.html',location.href);
+  target.searchParams.set('openScanner',Date.now());
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try {
+    const response=await fetch(target,{cache:'no-store',signal:controller.signal});
+    if (!response.ok) throw Error();
+    const html=await response.text();
+    if (!html.includes('name="nellis-scanner"') || !html.includes('function offerRetry(')) throw Error();
+    statusText.textContent='Opening Add Item…';
+    location.replace(target.href);
+  } catch {
+    statusText.textContent='Could not verify the scanner. Check your connection and try again. Your saved items have not been changed.';
+    retry.hidden=false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+openScanner();
+</script>
+</html>
